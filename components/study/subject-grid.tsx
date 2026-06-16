@@ -3,36 +3,44 @@
 import { useState } from "react"
 import { Plus, X } from "lucide-react"
 import { cn } from "@/lib/utils"
-
-interface Subject {
-  id: string
-  name: string
-  color: string
-  icon: string
-}
+import { createSubject, type SubjectItem } from "@/lib/api/subjects-client"
 
 interface SubjectGridProps {
-  subjects: Subject[]
-  onAddRecord: (subject: Subject) => void
-  onAddSubject: (name: string, startTime: string, endTime: string) => void
+  subjects: SubjectItem[]
+  onAddRecord: (subject: SubjectItem) => void
+  onSubjectCreated: (subject: SubjectItem) => void
   dimmed?: boolean
   studyingSubject?: string | null
 }
 
-// 科目卡片尺寸：横向150px，纵向100px，左右间距32px(16px)，上下间距16px
-export function SubjectGrid({ subjects, onAddRecord, onAddSubject, dimmed, studyingSubject }: SubjectGridProps) {
+export function SubjectGrid({ subjects, onAddRecord, onSubjectCreated, dimmed, studyingSubject }: SubjectGridProps) {
   const [showAddModal, setShowAddModal] = useState(false)
   const [newSubjectName, setNewSubjectName] = useState("")
   const [startTime, setStartTime] = useState("")
   const [endTime, setEndTime] = useState("")
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const handleSubmitNewSubject = () => {
-    if (newSubjectName.trim()) {
-      onAddSubject(newSubjectName, startTime, endTime)
+  const handleSubmitNewSubject = async () => {
+    if (!newSubjectName.trim() || isSubmitting) return
+
+    setIsSubmitting(true)
+
+    try {
+      const subject = await createSubject({
+        name: newSubjectName.trim(),
+        startDate: startTime ? new Date(startTime).toISOString() : null,
+        endDate: endTime ? new Date(endTime).toISOString() : null,
+      })
+
+      onSubjectCreated(subject)
       setNewSubjectName("")
       setStartTime("")
       setEndTime("")
       setShowAddModal(false)
+    } catch (error) {
+      console.error("创建科目失败:", error)
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
@@ -52,16 +60,15 @@ export function SubjectGrid({ subjects, onAddRecord, onAddSubject, dimmed, study
                 isStudying && "ring-2 ring-primary"
               )}
               style={{
-                backgroundColor: `${subject.color}30`,
+                backgroundColor: `${subject.color ?? "#3498db"}30`,
                 width: "150px",
                 height: "100px"
               }}
             >
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-[16px] mb-[8px]">{subject.icon}</span>
+                <span className="text-[16px] mb-[8px]">{subject.icon ?? "📖"}</span>
                 <span className="text-[16px] font-medium text-foreground">{subject.name}</span>
               </div>
-              {/* 添加按钮移到右上角 */}
               <button
                 onClick={() => onAddRecord(subject)}
                 className={cn(
@@ -77,7 +84,6 @@ export function SubjectGrid({ subjects, onAddRecord, onAddSubject, dimmed, study
           )
         })}
 
-        {/* 添加新科目占位卡片 */}
         <button
           onClick={() => setShowAddModal(true)}
           className="neu-button rounded-[16px] flex items-center justify-center shadow-lg"
@@ -90,7 +96,6 @@ export function SubjectGrid({ subjects, onAddRecord, onAddSubject, dimmed, study
         </button>
       </div>
 
-      {/* 添加科目弹窗 */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm">
           <div className="bg-white rounded-[16px] p-[24px] w-[300px] shadow-xl">
@@ -139,10 +144,10 @@ export function SubjectGrid({ subjects, onAddRecord, onAddSubject, dimmed, study
 
             <button
               onClick={handleSubmitNewSubject}
-              disabled={!newSubjectName.trim()}
+              disabled={!newSubjectName.trim() || isSubmitting}
               className="w-full mt-[24px] py-[12px] bg-primary text-white rounded-[8px] text-[13px] font-medium disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              确认添加
+              {isSubmitting ? "提交中..." : "确认添加"}
             </button>
           </div>
         </div>

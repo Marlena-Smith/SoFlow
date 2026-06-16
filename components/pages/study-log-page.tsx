@@ -1,11 +1,14 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { ChevronLeft, Calendar, ChevronDown, Plus, X } from "lucide-react"
 import { WeeklyMatrix } from "@/components/charts/weekly-matrix"
 import { Heatmap } from "@/components/charts/heatmap"
 import { MonthCalendar } from "@/components/charts/month-calendar"
 import { LogList } from "@/components/study/log-list"
+import { fetchStudyLogs, type StudyLogItem } from "@/lib/api/study-logs-client"
+import { createSubject } from "@/lib/api/subjects-client"
+import { fetchWeeklyMatrix, fetchHeatmap, fetchMonthCalendar } from "@/lib/api/stats-client"
 
 type ViewType = "周视图" | "档案图"
 
@@ -33,34 +36,6 @@ const DEMO_HEATMAP_DATA: Record<string, number> = {
   "2026-03-15": 1,
 }
 
-const DEMO_LOGS = [
-  {
-    date: "3月1日",
-    entries: [
-      { id: "1", date: "2026-03-01", content: "今天学习UI设计, 收集了......" },
-      { id: "2", date: "2026-03-01", content: "xx课主要讲了三个知识点, ......" },
-      { id: "3", date: "2026-03-01", content: "看《呼啸山庄》的时候，想到......" },
-    ],
-  },
-  {
-    date: "2月28日",
-    entries: [
-      { id: "4", date: "2026-02-28", content: "今天学习UI设计, 收集了......" },
-      { id: "5", date: "2026-02-28", content: "xx课主要讲了三个知识点, ......" },
-      { id: "6", date: "2026-02-28", content: "看《呼啸山庄》的时候，想到......" },
-      { id: "7", date: "2026-02-28", content: "今天和朋友讨论了对于xx的观点, 他认为xxx, 我觉得......" },
-    ],
-  },
-  {
-    date: "2月27日",
-    entries: [
-      { id: "8", date: "2026-02-27", content: "今天学习UI设计, 收集了......" },
-      { id: "9", date: "2026-02-27", content: "xx课主要讲了三个知识点, ......" },
-      { id: "10", date: "2026-02-27", content: "看《呼啸山庄》的时候，想到......" },
-    ],
-  },
-]
-
 const DEMO_RECORD_DATES = ["2026-03-01", "2026-02-28", "2026-02-27", "2026-02-25", "2026-02-20"]
 
 // 静态周日期数据
@@ -82,14 +57,75 @@ export function StudyLogPage() {
   const [newSubjectName, setNewSubjectName] = useState("")
   const [startTime, setStartTime] = useState("")
   const [endTime, setEndTime] = useState("")
+  const [isSubmittingSubject, setIsSubmittingSubject] = useState(false)
 
-  const handleSubmitNewSubject = () => {
-    if (newSubjectName.trim()) {
-      console.log("添加科目:", { name: newSubjectName, startTime, endTime })
+  const [logGroups, setLogGroups] = useState<{ date: string; entries: StudyLogItem[] }[]>([])
+  const [weeklyRecords, setWeeklyRecords] = useState(DEMO_WEEK_RECORDS)
+  const [weekDates, setWeekDates] = useState(STATIC_WEEK_DATES)
+  const [heatmapData, setHeatmapData] = useState<Record<string, number>>(DEMO_HEATMAP_DATA)
+  const [calendarRecordDates, setCalendarRecordDates] = useState(DEMO_RECORD_DATES)
+
+  useEffect(() => {
+    fetchStudyLogs({ pageSize: 50 })
+      .then((result) => {
+        const groups: Record<string, StudyLogItem[]> = {}
+        for (const item of result.items) {
+          const dateKey = new Date(item.date).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" }).replace(/\//g, "月") + "日"
+          if (!groups[dateKey]) groups[dateKey] = []
+          groups[dateKey].push(item)
+        }
+        setLogGroups(Object.entries(groups).map(([date, entries]) => ({ date, entries })))
+      })
+      .catch(() => setLogGroups([]))
+
+    const now = new Date()
+    const dayOfWeek = now.getUTCDay()
+    const monday = new Date(now)
+    monday.setUTCDate(now.getUTCDate() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1))
+    monday.setUTCHours(0, 0, 0, 0)
+    const sunday = new Date(monday)
+    sunday.setUTCDate(monday.getUTCDate() + 6)
+    sunday.setUTCHours(23, 59, 59, 999)
+
+    const dates: Date[] = []
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday)
+      d.setUTCDate(monday.getUTCDate() + i)
+      dates.push(d)
+    }
+    setWeekDates(dates)
+
+    fetchWeeklyMatrix(monday.toISOString(), sunday.toISOString())
+      .then((result) => setWeeklyRecords(result.records))
+      .catch(() => {})
+
+    fetchHeatmap(now.getFullYear())
+      .then((result) => setHeatmapData(result.data))
+      .catch(() => {})
+
+    fetchMonthCalendar(now.getFullYear(), now.getMonth() + 1)
+      .then((result) => setCalendarRecordDates(result.recordDates))
+      .catch(() => {})
+  }, [])
+
+  const handleSubmitNewSubject = async () => {
+    if (!newSubjectName.trim() || isSubmittingSubject) return
+
+    setIsSubmittingSubject(true)
+    try {
+      await createSubject({
+        name: newSubjectName.trim(),
+        startDate: startTime ? new Date(startTime).toISOString() : null,
+        endDate: endTime ? new Date(endTime).toISOString() : null,
+      })
       setNewSubjectName("")
       setStartTime("")
       setEndTime("")
       setShowAddModal(false)
+    } catch (error) {
+      console.error("创建科目失败:", error)
+    } finally {
+      setIsSubmittingSubject(false)
     }
   }
 
@@ -148,9 +184,9 @@ export function StudyLogPage() {
 
         {/* 周视图矩阵或热力图 */}
         {viewType === "周视图" ? (
-          <WeeklyMatrix weekDates={STATIC_WEEK_DATES} records={DEMO_WEEK_RECORDS} />
+          <WeeklyMatrix weekDates={weekDates} records={weeklyRecords} />
         ) : (
-          <Heatmap data={DEMO_HEATMAP_DATA} months={["Aug", "Sep", "Oct", "Nov"]} />
+          <Heatmap data={heatmapData} months={["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]} />
         )}
 
         {/* 日志第一行日期 + 日历切换按钮 同行 */}
@@ -167,13 +203,13 @@ export function StudyLogPage() {
         {/* 月历视图 */}
         {showCalendar && (
           <MonthCalendar
-            recordDates={DEMO_RECORD_DATES}
+            recordDates={calendarRecordDates}
             onSelectDate={(date) => console.log("Selected date:", date)}
           />
         )}
 
         {/* 日志列表（隐藏第一组标题，已在上方显示） */}
-        <LogList logs={DEMO_LOGS} firstGroupHideHeader />
+        <LogList logs={logGroups} firstGroupHideHeader />
       </div>
 
       {/* 添加科目弹窗 */}
@@ -225,10 +261,10 @@ export function StudyLogPage() {
 
             <button
               onClick={handleSubmitNewSubject}
-              disabled={!newSubjectName.trim()}
+              disabled={!newSubjectName.trim() || isSubmittingSubject}
               className="w-full mt-[24px] py-[12px] bg-primary text-white rounded-[8px] text-[13px] font-medium disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              确认添加
+              {isSubmittingSubject ? "提交中..." : "确认添加"}
             </button>
           </div>
         </div>

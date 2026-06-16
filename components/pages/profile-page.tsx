@@ -1,7 +1,10 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
-import { ChevronLeft, ChevronRight, X } from "lucide-react"
+import { useEffect, useState } from "react"
+import { ChevronLeft, ChevronRight, LogOut, X } from "lucide-react"
+
+import { getMe, login, logout, register } from "@/lib/api/auth-client"
+import type { AuthUser } from "@/types/auth"
 
 interface ProfilePageProps {
   avatar?: string
@@ -12,40 +15,38 @@ interface ProfilePageProps {
 }
 
 // 登录弹窗组件
-function LoginModal({ onClose }: { onClose: () => void }) {
-  const [phone, setPhone] = useState("")
-  const [code, setCode] = useState("")
-  const [countdown, setCountdown] = useState(0)
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+function LoginModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: (user: AuthUser) => void }) {
+  const [mode, setMode] = useState<"login" | "register">("login")
+  const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
+  const [nickname, setNickname] = useState("")
+  const [error, setError] = useState("")
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const startCountdown = () => {
-    if (countdown > 0) return
-    setCountdown(60)
-  }
+  const canSubmit =
+    email.trim().length > 0 &&
+    password.length >= 8 &&
+    (mode === "login" || nickname.trim().length > 0)
 
-  useEffect(() => {
-    if (countdown <= 0) return
-    timerRef.current = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev <= 1) {
-          clearInterval(timerRef.current!)
-          return 0
-        }
-        return prev - 1
-      })
-    }, 1000)
-    return () => clearInterval(timerRef.current!)
-  }, [countdown])
+  const handleSubmit = async () => {
+    if (!canSubmit || isSubmitting) return
 
-  const handleGetCode = () => {
-    if (countdown > 0 || phone.length < 11) return
-    startCountdown()
-  }
+    setIsSubmitting(true)
+    setError("")
 
-  const handleLogin = () => {
-    if (!phone || !code) return
-    // 暂无后端，关闭弹窗
-    onClose()
+    try {
+      const result =
+        mode === "login"
+          ? await login({ email, password })
+          : await register({ email, password, nickname: nickname.trim() })
+
+      onSuccess(result.user)
+      onClose()
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "操作失败，请稍后重试")
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -56,9 +57,8 @@ function LoginModal({ onClose }: { onClose: () => void }) {
     >
       <div
         className="relative glass-card rounded-[20px] px-[24px] py-[32px] flex flex-col"
-        style={{ width: 300, background: "rgba(255,255,255,0.88)", backdropFilter: "blur(20px)" }}
+        style={{ width: 320, background: "rgba(255,255,255,0.88)", backdropFilter: "blur(20px)" }}
       >
-        {/* 关闭按钮 */}
         <button
           onClick={onClose}
           className="absolute top-[14px] right-[14px] text-gray-400 hover:text-gray-600"
@@ -67,20 +67,18 @@ function LoginModal({ onClose }: { onClose: () => void }) {
         </button>
 
         <h2
-          className="text-center mb-[24px]"
+          className="text-center mb-[20px]"
           style={{ fontSize: 16, fontWeight: 600, color: "#333", fontFamily: "'PingFang SC', '苹方', sans-serif" }}
         >
-          登录 / 注册
+          {mode === "login" ? "邮箱登录" : "邮箱注册"}
         </h2>
 
-        {/* 手机号 */}
         <div className="mb-[12px]">
           <input
-            type="tel"
-            maxLength={11}
-            placeholder="请输入手机号"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
+            type="email"
+            placeholder="请输入邮箱"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
             className="w-full rounded-[10px] px-[14px] py-[10px] outline-none"
             style={{
               fontSize: 13,
@@ -92,15 +90,32 @@ function LoginModal({ onClose }: { onClose: () => void }) {
           />
         </div>
 
-        {/* 验证码 */}
-        <div className="mb-[24px] flex gap-[8px]">
+        {mode === "register" && (
+          <div className="mb-[12px]">
+            <input
+              type="text"
+              placeholder="请输入昵称"
+              value={nickname}
+              onChange={(e) => setNickname(e.target.value)}
+              className="w-full rounded-[10px] px-[14px] py-[10px] outline-none"
+              style={{
+                fontSize: 13,
+                background: "rgba(240,245,250,0.9)",
+                border: "1px solid rgba(200,220,240,0.6)",
+                color: "#333",
+                fontFamily: "'PingFang SC', '苹方', sans-serif",
+              }}
+            />
+          </div>
+        )}
+
+        <div className="mb-[16px]">
           <input
-            type="text"
-            maxLength={6}
-            placeholder="验证码"
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-            className="flex-1 rounded-[10px] px-[14px] py-[10px] outline-none"
+            type="password"
+            placeholder="请输入密码（至少 8 位）"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="w-full rounded-[10px] px-[14px] py-[10px] outline-none"
             style={{
               fontSize: 13,
               background: "rgba(240,245,250,0.9)",
@@ -109,26 +124,19 @@ function LoginModal({ onClose }: { onClose: () => void }) {
               fontFamily: "'PingFang SC', '苹方', sans-serif",
             }}
           />
-          <button
-            onClick={handleGetCode}
-            disabled={countdown > 0 || phone.length < 11}
-            className="rounded-[10px] px-[12px] py-[10px] shrink-0 transition-opacity"
-            style={{
-              fontSize: 12,
-              background: countdown > 0 || phone.length < 11 ? "rgba(180,200,220,0.4)" : "rgba(52,152,219,0.15)",
-              color: countdown > 0 ? "#999" : "#3498db",
-              border: "1px solid rgba(52,152,219,0.25)",
-              fontFamily: "'PingFang SC', '苹方', sans-serif",
-              minWidth: 72,
-            }}
-          >
-            {countdown > 0 ? `${countdown}s` : "获取验证码"}
-          </button>
         </div>
 
-        {/* 登录按钮 */}
+        {error && (
+          <p
+            className="mb-[12px] text-center"
+            style={{ fontSize: 12, color: "#e74c3c", fontFamily: "'PingFang SC', '苹方', sans-serif" }}
+          >
+            {error}
+          </p>
+        )}
+
         <button
-          onClick={handleLogin}
+          onClick={handleSubmit}
           className="w-full rounded-[12px] py-[11px] transition-opacity"
           style={{
             fontSize: 14,
@@ -136,18 +144,29 @@ function LoginModal({ onClose }: { onClose: () => void }) {
             background: "rgba(52,152,219,0.85)",
             color: "#fff",
             fontFamily: "'PingFang SC', '苹方', sans-serif",
-            opacity: phone.length === 11 && code.length >= 6 ? 1 : 0.5,
+            opacity: canSubmit && !isSubmitting ? 1 : 0.5,
           }}
         >
-          登录
+          {isSubmitting ? "提交中..." : mode === "login" ? "登录" : "注册"}
         </button>
 
-        <p
-          className="text-center mt-[12px]"
-          style={{ fontSize: 11, color: "#aaa", fontFamily: "'PingFang SC', '苹方', sans-serif" }}
+        <button
+          onClick={() => {
+            if (isSubmitting) return
+            setMode(mode === "login" ? "register" : "login")
+            setError("")
+          }}
+          className="mt-[12px] text-center"
+          style={{
+            fontSize: 12,
+            color: "#3498db",
+            fontFamily: "'PingFang SC', '苹方', sans-serif",
+            background: "none",
+            border: "none",
+          }}
         >
-          未注册手机号验证后自动注册
-        </p>
+          {mode === "login" ? "还没有账号？去注册" : "已有账号？去登录"}
+        </button>
       </div>
     </div>
   )
@@ -276,6 +295,31 @@ export function ProfilePage({
   const [showLogin, setShowLogin] = useState(false)
   const [showVersion, setShowVersion] = useState(false)
   const [showFeedback, setShowFeedback] = useState(false)
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null)
+
+  useEffect(() => {
+    let ignore = false
+
+    getMe()
+      .then((user) => {
+        if (!ignore) setCurrentUser(user)
+      })
+      .catch(() => {
+        if (!ignore) setCurrentUser(null)
+      })
+
+    return () => {
+      ignore = true
+    }
+  }, [])
+
+  const displayNickname = currentUser?.nickname ?? nickname
+  const displayMotto = currentUser?.motto ?? motto
+
+  const handleLogout = async () => {
+    await logout()
+    setCurrentUser(null)
+  }
 
   // 三个圆的相对偏移（以圆2为锚点）
   // 圆1: x=-107, y=360  圆2: x=92, y=490  圆3: x=-17, y=565
@@ -384,7 +428,7 @@ export function ProfilePage({
                 fontFamily: "'PingFang SC', '苹方', sans-serif",
               }}
             >
-              {nickname}
+              {displayNickname}
             </h2>
             <p
               style={{
@@ -394,7 +438,7 @@ export function ProfilePage({
                 fontFamily: "'PingFang SC', '苹方', sans-serif",
               }}
             >
-              {motto}
+              {displayMotto}
             </p>
           </div>
 
@@ -453,28 +497,54 @@ export function ProfilePage({
 
           {/* 登录账号 */}
           <div className="flex justify-center">
-            <button
-              onClick={() => setShowLogin(true)}
-              style={{
-                fontSize: 13,
-                fontStyle: "italic",
-                fontWeight: 400,
-                color: "#888",
-                fontFamily: "'PingFang SC', '苹方', sans-serif",
-                background: "none",
-                border: "none",
-                padding: 0,
-                cursor: "pointer",
-              }}
-            >
-              登录账号
-            </button>
+            {currentUser ? (
+              <button
+                onClick={handleLogout}
+                className="flex items-center gap-[4px]"
+                style={{
+                  fontSize: 13,
+                  fontStyle: "italic",
+                  fontWeight: 400,
+                  color: "#888",
+                  fontFamily: "'PingFang SC', '苹方', sans-serif",
+                  background: "none",
+                  border: "none",
+                  padding: 0,
+                  cursor: "pointer",
+                }}
+              >
+                <LogOut className="w-[14px] h-[14px]" />
+                退出登录
+              </button>
+            ) : (
+              <button
+                onClick={() => setShowLogin(true)}
+                style={{
+                  fontSize: 13,
+                  fontStyle: "italic",
+                  fontWeight: 400,
+                  color: "#888",
+                  fontFamily: "'PingFang SC', '苹方', sans-serif",
+                  background: "none",
+                  border: "none",
+                  padding: 0,
+                  cursor: "pointer",
+                }}
+              >
+                登录账号
+              </button>
+            )}
           </div>
         </div>
       </div>
 
       {/* 登录弹窗 */}
-      {showLogin && <LoginModal onClose={() => setShowLogin(false)} />}
+      {showLogin && (
+        <LoginModal
+          onClose={() => setShowLogin(false)}
+          onSuccess={(user) => setCurrentUser(user)}
+        />
+      )}
       {/* 版本更新弹窗 */}
       {showVersion && <VersionModal onClose={() => setShowVersion(false)} />}
       {/* 用户反馈弹窗 */}

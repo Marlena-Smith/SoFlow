@@ -1,24 +1,18 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { SwipeableCard } from "@/components/study/swipeable-card"
 import { SubjectGrid } from "@/components/study/subject-grid"
 import { RecordModal } from "@/components/study/record-modal"
 import { Plus, X, Star } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { fetchSubjects, type SubjectItem } from "@/lib/api/subjects-client"
+import { fetchOverview, type OverviewStats } from "@/lib/api/stats-client"
 
 const DEMO_TASKS = [
   { id: "1", subject: "微积分", task: "习题40-44页", color: "#3498db" },
   { id: "2", subject: "python", task: "网课两节，搞懂字典和列表", color: "#27ae60" },
   { id: "3", subject: "阅读", task: "《呼啸山庄》第二至三章", color: "#e74c3c" },
-]
-
-const DEMO_SUBJECTS = [
-  { id: "1", name: "大物", color: "#9b59b6", icon: "⚛️" },
-  { id: "2", name: "微积分", color: "#3498db", icon: "∫" },
-  { id: "3", name: "python", color: "#27ae60", icon: "🐍" },
-  { id: "4", name: "英语", color: "#f39c12", icon: "🔤" },
-  { id: "5", name: "阅读", color: "#e74c3c", icon: "📚" },
 ]
 
 interface HomePageProps {
@@ -307,16 +301,27 @@ function AddSubjectModal({
 // ── 主页面 ────────────────────────────────────────────────────
 export function HomePage({ userName, studyDays }: HomePageProps) {
   const [tasks, setTasks] = useState(DEMO_TASKS)
-  const [subjects, setSubjects] = useState(DEMO_SUBJECTS)
+  const [subjects, setSubjects] = useState<SubjectItem[]>([])
   const [isModalOpen, setIsModalOpen] = useState(false)
-  const [selectedSubject, setSelectedSubject] = useState<string | undefined>()
+  const [selectedSubject, setSelectedSubject] = useState<SubjectItem | null>(null)
   const [isStudying, setIsStudying] = useState(false)
   const [currentStudySubject, setCurrentStudySubject] = useState<string | null>(null)
 
-  // 打星 & 明日任务弹窗状态
   const [showRating, setShowRating] = useState(false)
   const [showTomorrow, setShowTomorrow] = useState(false)
   const [showAddSubjectInTomorrow, setShowAddSubjectInTomorrow] = useState(false)
+  const [overview, setOverview] = useState<OverviewStats | null>(null)
+
+  useEffect(() => {
+    fetchSubjects()
+      .then(setSubjects)
+      .catch(() => setSubjects([]))
+    fetchOverview("7d")
+      .then(setOverview)
+      .catch(() => {})
+  }, [])
+
+  const displayStudyDays = overview?.streakDays ?? studyDays
 
   const dateStr = "2026年3月9日"
   const greeting = "早上好"
@@ -338,20 +343,18 @@ export function HomePage({ userName, studyDays }: HomePageProps) {
     setCurrentStudySubject(null)
   }
 
-  const handleAddRecord = (subject: typeof DEMO_SUBJECTS[0]) => {
+  const handleAddRecord = (subject: SubjectItem) => {
     if (isStudying && currentStudySubject === subject.name) {
       setIsStudying(false)
       setCurrentStudySubject(null)
     }
-    setSelectedSubject(subject.name)
+    setSelectedSubject(subject)
     setIsModalOpen(true)
   }
 
-  // 记录弹窗提交后 → 打星弹窗
-  const handleSaveRecord = (content: string) => {
-    console.log("Saving record:", { subject: selectedSubject, content })
+  const handleSavedRecord = () => {
     setIsModalOpen(false)
-    setSelectedSubject(undefined)
+    setSelectedSubject(null)
     setShowRating(true)
   }
 
@@ -361,16 +364,11 @@ export function HomePage({ userName, studyDays }: HomePageProps) {
     setShowRating(false)
   }
 
-  const handleAddSubjectFromTomorrow = (name: string, startTime: string, endTime: string) => {
-    const newId = String(subjects.length + 1)
-    const colors = ["#9b59b6", "#3498db", "#27ae60", "#f39c12", "#e74c3c", "#16a085"]
-    setSubjects(prev => [...prev, {
-      id: newId,
-      name,
-      color: colors[prev.length % colors.length],
-      icon: "📖",
-    }])
-    console.log("Added subject from tomorrow modal:", { name, startTime })
+  const handleAddSubjectFromTomorrow = (name: string) => {
+    // re-fetch subjects after creating one from the tomorrow modal
+    fetchSubjects()
+      .then(setSubjects)
+      .catch(() => {})
   }
 
   return (
@@ -397,7 +395,7 @@ export function HomePage({ userName, studyDays }: HomePageProps) {
 
         <div className="flex flex-col items-center ml-[16px]">
           <div className="w-[56px] h-[56px] rounded-full border-2 border-primary/30 flex items-center justify-center glass-card">
-            <span className="text-[24px] font-bold text-primary">{studyDays}</span>
+            <span className="text-[24px] font-bold text-primary">{displayStudyDays}</span>
           </div>
           <span className="text-[11px] text-muted-foreground mt-[4px]">坚持学习天数</span>
         </div>
@@ -432,16 +430,7 @@ export function HomePage({ userName, studyDays }: HomePageProps) {
         <SubjectGrid
           subjects={subjects}
           onAddRecord={handleAddRecord}
-          onAddSubject={(name, startTime, endTime) => {
-            const newId = String(subjects.length + 1)
-            const colors = ["#9b59b6", "#3498db", "#27ae60", "#f39c12", "#e74c3c", "#16a085"]
-            setSubjects(prev => [...prev, {
-              id: newId,
-              name,
-              color: colors[prev.length % colors.length],
-              icon: "📖",
-            }])
-          }}
+          onSubjectCreated={(subject) => setSubjects(prev => [...prev, subject])}
           dimmed={isModalOpen}
           studyingSubject={currentStudySubject}
         />
@@ -450,12 +439,13 @@ export function HomePage({ userName, studyDays }: HomePageProps) {
       {/* 记录弹窗 */}
       <RecordModal
         isOpen={isModalOpen}
-        subjectName={selectedSubject}
+        subjectId={selectedSubject?.id}
+        subjectName={selectedSubject?.name}
         onClose={() => {
           setIsModalOpen(false)
-          setSelectedSubject(undefined)
+          setSelectedSubject(null)
         }}
-        onSubmit={handleSaveRecord}
+        onSaved={handleSavedRecord}
       />
 
       {/* 打星弹窗 */}

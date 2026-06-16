@@ -1,0 +1,139 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum TaskStatus {
+  pending
+  in_progress
+  snoozed
+  completed
+  expired
+}
+
+enum FeedbackCategory {
+  bug
+  suggestion
+  praise
+  other
+}
+
+model User {
+  id                 String         @id @default(cuid())
+  email              String         @unique
+  passwordHash       String         @map("password_hash")
+  nickname           String
+  motto              String?
+  avatarUrl          String?        @map("avatar_url")
+  timezone           String?        @default("Asia/Shanghai")
+  targetDailyMinutes Int?           @map("target_daily_minutes")
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
+  subjects           Subject[]
+  studyLogs          StudyLog[]
+  dailySummaries     DailySummary[]
+  tasks              Task[]
+  feedbackItems      Feedback[]
+
+  @@map("users")
+}
+
+model Subject {
+  id                   String     @id @default(cuid())
+  userId               String     @map("user_id")
+  name                 String
+  color                String?
+  icon                 String?
+  startDate            DateTime?  @map("start_date")
+  endDate              DateTime?  @map("end_date")
+  targetMinutesPerWeek Int?       @map("target_minutes_per_week")
+  isArchived           Boolean    @default(false) @map("is_archived")
+  sortOrder            Int        @default(0) @map("sort_order")
+  createdAt            DateTime   @default(now()) @map("created_at")
+  updatedAt            DateTime   @updatedAt @map("updated_at")
+  user                 User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  studyLogs            StudyLog[]
+  tasks                Task[]
+
+  @@index([userId, isArchived])
+  @@index([userId, sortOrder])
+  @@map("subjects")
+}
+
+model StudyLog {
+  id              String      @id @default(cuid())
+  userId          String      @map("user_id")
+  subjectId       String      @map("subject_id")
+  taskId          String?     @map("task_id")
+  date            DateTime
+  durationMinutes Int         @map("duration_minutes")
+  note            String?
+  mood            String?
+  intensityRating Int?        @map("intensity_rating")
+  source          String?
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject         Subject     @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  task            Task?       @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([userId, date])
+  @@index([subjectId, date])
+  @@index([taskId])
+  @@map("study_logs")
+}
+
+model DailySummary {
+  id           String   @id @default(cuid())
+  userId       String   @map("user_id")
+  date         DateTime
+  totalMinutes Int      @default(0) @map("total_minutes")
+  logCount     Int      @default(0) @map("log_count")
+  subjectCount Int      @default(0) @map("subject_count")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([userId, date])
+  @@map("daily_summaries")
+}
+
+model Task {
+  id          String      @id @default(cuid())
+  userId      String      @map("user_id")
+  subjectId   String?     @map("subject_id")
+  title       String
+  status      TaskStatus  @default(pending)
+  plannedAt   DateTime?   @map("planned_at")
+  startedAt   DateTime?   @map("started_at")
+  finishedAt  DateTime?   @map("finished_at")
+  snoozedUntil DateTime?  @map("snoozed_until")
+  deadlineAt  DateTime?   @map("deadline_at")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject     Subject?    @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  studyLogs   StudyLog[]
+
+  @@index([userId, status])
+  @@index([subjectId])
+  @@map("tasks")
+}
+
+model Feedback {
+  id         String            @id @default(cuid())
+  userId     String            @map("user_id")
+  content    String
+  rating     Int?
+  category   FeedbackCategory  @default(other)
+  createdAt  DateTime          @default(now()) @map("created_at")
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("feedback")
+}

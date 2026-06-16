@@ -1,20 +1,24 @@
 "use client"
 
-interface LogEntry {
-  id: string
-  date: string
-  content: string
-  subject?: string
-}
+import type { StudyLogItem } from "@/lib/api/study-logs-client"
 
 interface LogGroup {
   date: string
-  entries: LogEntry[]
+  entries: StudyLogItem[]
 }
 
 interface LogListProps {
   logs: LogGroup[]
   firstGroupHideHeader?: boolean
+}
+
+function formatDuration(minutes: number) {
+  const hours = Math.floor(minutes / 60)
+  const mins = minutes % 60
+
+  if (hours > 0 && mins > 0) return `${hours}h ${mins}min`
+  if (hours > 0) return `${hours}h`
+  return `${mins}min`
 }
 
 export function LogList({ logs, firstGroupHideHeader }: LogListProps) {
@@ -31,15 +35,26 @@ export function LogList({ logs, firstGroupHideHeader }: LogListProps) {
             {group.entries.map((entry) => (
               <div
                 key={entry.id}
-                className="glass-card rounded-[12px] p-[6px] border-l-4 border-primary/50"
+                className="glass-card rounded-[12px] p-[10px] border-l-4"
+                style={{ borderLeftColor: entry.subject?.color ?? "#3498db" }}
               >
-                <p className="text-[13px] text-foreground leading-relaxed">{entry.content}</p>
+                <div className="flex items-center justify-between mb-[4px]">
+                  <span className="text-[13px] font-medium text-foreground">
+                    {entry.subject?.icon ?? "📖"} {entry.subject?.name ?? "未知科目"}
+                  </span>
+                  <span className="text-[12px] text-muted-foreground">
+                    {formatDuration(entry.durationMinutes)}
+                  </span>
+                </div>
+                {entry.note && (
+                  <p className="text-[13px] text-foreground leading-relaxed">{entry.note}</p>
+                )}
               </div>
             ))}
           </div>
         </div>
       ))}
-      
+
       {logs.length === 0 && (
         <div className="text-center py-[48px] text-muted-foreground">
           <p className="text-[16px]">还没有学习记录</p>
